@@ -12,7 +12,8 @@ import {
   totalThroughDay,
   parseTrAmount,
   parseQuickText,
-  recentAmounts
+  recentAmounts,
+  dailyTotals
 } from '../js/logic.js';
 
 // store.js localStorage'a dokunmadan da içe aktarılabilir
@@ -187,4 +188,17 @@ test('son kullanılan tutarlar tekrarsız ve yeniden eskiye', () => {
     ]
   };
   assert.deepEqual(recentAmounts(s, 'taksi'), [200, 150]);
+});
+
+test('dailyTotals: ayın her günü, sabit giderler hariç', () => {
+  const s = baseState();
+  const days = dailyTotals(s, '2026-12');
+  assert.equal(days.length, 31);
+  assert.equal(days[0].date, '2026-12-01');
+  const withRec = dailyTotals(s, '2026-12', { includeRecurring: true });
+  const sum = (rows) => rows.reduce((a, r) => a + r.total, 0);
+  assert.ok(sum(withRec) >= sum(days));
+  const manual = s.transactions.filter((t) => t.date.startsWith('2026-12')).reduce((a, t) => a + t.amount, 0);
+  assert.equal(Math.round(sum(days) * 100), Math.round(manual * 100));
+  assert.equal(dailyTotals(s, '2027-02').length, 28);
 });

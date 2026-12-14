@@ -15,7 +15,8 @@ import {
   totalThroughDay,
   recentAmounts,
   parseQuickText,
-  parseTrAmount
+  parseTrAmount,
+  dailyTotals
 } from './logic.js';
 import { uid, CATEGORY_COLORS } from './store.js';
 
@@ -23,6 +24,7 @@ import { uid, CATEGORY_COLORS } from './store.js';
 
 const moneyFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const moneyFmt0 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
+const moneyFmt1 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
@@ -117,7 +119,8 @@ export function createUI(store) {
     month: currentLocalMonth(),
     filter: '',
     flashId: null,
-    prevTab: 'ozet'
+    prevTab: 'ozet',
+    day: null // Bu ay takviminde seçili gün (YYYY-MM-DD)
   };
   // Hızlı ekle taslağı: seçili kategori, yazılan tutar, gün
   const qa = { categoryId: null, amount: '', day: 'bugun', hint: '' };
@@ -258,6 +261,86 @@ export function createUI(store) {
       </li>`;
   }
 
+  /* ----- Gün gün takvim ----- */
+
+  // Hücrede ₺ olmadan kısa tutar: 450, 1.250, 12,5b
+  function shortAmount(v) {
+    if (v >= 10000) return `${moneyFmt1.format(v / 1000)}b`;
+    return moneyFmt0.format(Math.round(v));
+  }
+
+  function calendarDay(state, month) {
+    if (ui.day && ui.day.startsWith(month)) return ui.day;
+    return month === currentLocalMonth() ? todayLocalISO() : null;
+  }
+
+  function dayDetail(state, date) {
+    if (!date) return '<p class="cal-empty muted">Ne harcadığını görmek için bir güne dokun.</p>';
+    const items = monthEntries(state, date.slice(0, 7)).filter((e) => e.date === date);
+    const total = items.reduce((s, e) => round2(s + e.amount), 0);
+    return `
+      <div class="cal-detail-head">
+        <h3>${dayLabel(date)}</h3>
+        <span class="num">${money(total)}</span>
+      </div>
+      ${
+        items.length
+          ? `<ul class="entry-list">${items.map((e) => entryRow(e)).join('')}</ul>`
+          : `<p class="cal-empty muted">${date > todayLocalISO() ? 'Bu gün henüz gelmedi.' : 'Bu gün harcama yok.'}</p>`
+      }`;
+  }
+
+  function viewCalendar(state, month) {
+    const days = dailyTotals(state, month);
+    const today = todayLocalISO();
+    const isFutureMonth = month > currentLocalMonth();
+    if (isFutureMonth) return '';
+    const max = Math.max(0, ...days.map((d) => d.total));
+    const { year, month: m } = parseMonthParts(month);
+    const lead = (new Date(year, m - 1, 1).getDay() + 6) % 7; // Pazartesi başlar
+    const selected = calendarDay(state, month);
+
+    const spent = days.filter((d) => d.total > 0);
+    const top = spent.reduce((a, d) => (!a || d.total > a.total ? d : a), null);
+    const hasRec = (state.recurring || []).some((r) => r.active !== false);
+
+    const cells = days
+      .map((d, i) => {
+        const future = d.date > today;
+        // Karekök ölçek: tek büyük gün diğerlerini görünmez yapmasın
+        const level = max > 0 ? Math.sqrt(d.total / max) : 0;
+        const cls = ['cal-day', d.total > 0 ? 'has' : '', d.date === today ? 'is-today' : '', future ? 'is-future' : '', d.date === selected ? 'is-on' : '']
+          .filter(Boolean)
+          .join(' ');
+        const label = `${d.day} ${MONTHS[m - 1]}: ${d.total > 0 ? money(d.total) : future ? 'henüz gelmedi' : 'harcama yok'}`;
+        return `<button type="button" class="${cls}" data-action="pick-day" data-date="${d.date}" style="--lv:${level.toFixed(3)};--i:${i}" aria-pressed="${d.date === selected}" aria-label="${esc(label)}"${future ? ' disabled' : ''}>
+            <span class="cal-n">${d.day}</span>
+            ${d.total > 0 ? `<span class="cal-amt num">${shortAmount(d.total)}</span>` : ''}
+          </button>`;
+      })
+      .join('');
+
+    const note = [
+      top ? `En çok ${top.day} ${MONTH_LOC[m - 1]}, ${money0(top.total)}.` : '',
+      spent.length ? `${spent.length} günde harcama var.` : '',
+      hasRec ? 'Sabit giderler hariç.' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    return `
+      <section class="block cal-block">
+        <h2 class="block-title">Gün gün</h2>
+        ${note ? `<p class="small muted cal-note">${note}</p>` : ''}
+        <div class="cal-week" aria-hidden="true"><span>Pt</span><span>Sa</span><span>Ça</span><span>Pe</span><span>Cu</span><span>Ct</span><span>Pz</span></div>
+        <div class="cal-grid" role="group" aria-label="${MONTHS[m - 1]} günleri">
+          ${lead ? `<span class="cal-pad" style="grid-column:span ${lead}"></span>` : ''}
+          ${cells}
+        </div>
+        <div class="cal-detail" aria-live="polite">${dayDetail(state, selected)}</div>
+      </section>`;
+  }
+
   /* ===== Bu ay ===== */
 
   function viewOzet(state) {
@@ -361,6 +444,8 @@ export function createUI(store) {
       ${quick ? `<section class="quick" aria-label="Hızlı ekle"><div class="chip-row">${quick}</div></section>` : ''}
 
       ${backupNudge}
+
+      ${viewCalendar(state, month)}
 
       <section class="block">
         <h2 class="block-title">Neye harcadın</h2>
@@ -845,6 +930,22 @@ export function createUI(store) {
     form.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 240 });
   });
 
+  function pickDay(date) {
+    if (ui.day === date) return;
+    ui.day = date;
+    viewEl.querySelectorAll('.cal-day').forEach((b) => {
+      const on = b.dataset.date === ui.day;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const box = viewEl.querySelector('.cal-detail');
+    if (!box) return;
+    box.innerHTML = dayDetail(getState(), ui.day);
+    if (!reducedMotion()) {
+      box.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    }
+  }
+
   /* ---------- Olaylar ---------- */
 
   viewEl.addEventListener('click', (ev) => {
@@ -861,6 +962,9 @@ export function createUI(store) {
       case 'filter-set':
         ui.filter = cat;
         render();
+        break;
+      case 'pick-day':
+        pickDay(el.dataset.date);
         break;
       case 'tab':
         go({ tab: el.dataset.tab, filter: '' }, 'tab-fwd');

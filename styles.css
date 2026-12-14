@@ -663,6 +663,151 @@ ul {
   }
 }
 
+/* ---------- Gün gün takvim ---------- */
+
+.cal-note {
+  margin: -2px 0 12px;
+}
+
+.cal-week,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cal-week {
+  margin-bottom: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.cal-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  min-height: 52px;
+  padding: 5px 5px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+/* Günün harcaması hücreyi alttan doldurur; en çok harcanan gün tam dolu. */
+.cal-day::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  opacity: 0.16;
+  transform: scaleY(var(--lv, 0));
+  transform-origin: bottom;
+  transition: transform 500ms var(--ease-out);
+}
+
+.cal-day > span {
+  position: relative;
+}
+
+.cal-n {
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ink-3);
+}
+
+.cal-day.has .cal-n {
+  color: var(--ink-2);
+}
+
+.cal-amt {
+  max-width: 100%;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.cal-day.is-today .cal-n {
+  color: var(--ink);
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+.cal-day.is-future {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: default;
+}
+
+.cal-day.is-future .cal-n {
+  opacity: 0.6;
+}
+
+.cal-day.is-on {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.cal-day:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.reveal .cal-day::before {
+  animation: grow-y 700ms var(--ease-out) both;
+  animation-delay: calc(240ms + var(--i, 0) * 14ms);
+}
+
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.cal-detail {
+  margin-top: 14px;
+}
+
+.cal-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.cal-detail-head h3 {
+  margin: 0;
+  font: 700 1rem/1.3 var(--f-display);
+}
+
+.cal-detail-head .num {
+  font-weight: 700;
+}
+
+.cal-empty {
+  margin: 10px 0 0;
+  font-size: 0.92rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cal-day::before {
+    opacity: 0.22;
+  }
+}
+
 /* ---------- Harcama satırları ---------- */
 
 .entry-list li + li .entry {

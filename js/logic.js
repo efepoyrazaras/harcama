@@ -127,6 +127,28 @@ export function groupByDay(entries) {
   return groups;
 }
 
+/**
+ * Ayın her günü için toplam: [{ day, date, total, count }], 1'den ay sonuna.
+ * Sabit giderler varsayılan olarak dahil edilmez; günlük alışkanlığı gösterir.
+ */
+export function dailyTotals(state, month, { includeRecurring = false } = {}) {
+  const { year, month: m } = parseMonthParts(month);
+  const days = Array.from({ length: daysInMonth(year, m) }, (_, i) => ({
+    day: i + 1,
+    date: `${month}-${String(i + 1).padStart(2, '0')}`,
+    total: 0,
+    count: 0
+  }));
+  for (const e of monthEntries(state, month)) {
+    if (e.recurring && !includeRecurring) continue;
+    const row = days[parseDateParts(e.date).day - 1];
+    if (!row) continue;
+    row.total = round2(row.total + e.amount);
+    row.count += 1;
+  }
+  return days;
+}
+
 /** Son `count` ayın toplamları, eskiden yeniye. */
 export function monthlyTotals(state, endMonth, count = 6) {
   const rows = [];

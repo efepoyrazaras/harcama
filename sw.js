@@ -1,4 +1,4 @@
-const CACHE = 'harcama-cache-v7';
+const CACHE = 'harcama-cache-v8';
 const FONT_CACHE = 'harcama-fonts-v1';
 
 const ASSETS = [
