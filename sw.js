@@ -1,4 +1,4 @@
-const CACHE = 'harcama-cache-v8';
+const CACHE = 'harcama-cache-v9';
 const FONT_CACHE = 'harcama-fonts-v1';
 
 const ASSETS = [
@@ -9,6 +9,7 @@ const ASSETS = [
   './js/logic.js',
   './js/store.js',
   './js/ui.js',
+  './js/motion.js',
   './js/app.js',
   './icons/icon-180.png',
   './icons/icon-192.png',

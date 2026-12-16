@@ -25,9 +25,37 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 
+  /* Hareket sistemi (JS karşılığı: js/motion.js)
+     --spring: kritik sönümlü spring (damping 1, taşma yok). Süreler response'tan türetildi:
+     quick = response 0.2 s, base = 0.3 s, soft = 0.4 s. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.55, 0, 0.75, 0.2);
-  --spring: cubic-bezier(0.34, 1.42, 0.5, 1);
+  --spring: var(--ease-out);
+  --dur-press: 70ms;   /* basma anı: neredeyse anında */
+  --dur-fast: 160ms;   /* renk, opaklık */
+  --dur-exit: 200ms;   /* kaybolma */
+  --dur-quick: 300ms;  /* küçük kontrol geri dönüşü */
+  --dur-base: 440ms;   /* gösterge, kart, satır kayması */
+  --dur-soft: 590ms;   /* büyük yüzey, veri çubukları */
+  --press: 0.96;        /* buton, kutu */
+  --press-small: 0.92;  /* ikon, tuş, chip */
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.0074 4.2%, 0.042 8.3%, 0.108 12.5%, 0.199 16.7%, 0.3048 20.8%, 0.4152 25%, 0.5218 29.2%, 0.619 33.3%, 0.7035 37.5%, 0.7741 41.7%, 0.8313 45.8%, 0.8763 50%, 0.9109 54.2%, 0.9368 58.3%, 0.9558 62.5%, 0.9696 66.7%, 0.9793 70.8%, 0.9861 75%, 0.9908 79.2%, 0.994 83.3%, 0.9961 87.5%, 0.9984 95.8%, 1);
+  }
+}
+
+/* Azaltılmış hareket: yer değiştirme ve ölçek yok, yalnızca kısa opaklık geçişleri. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-quick: 160ms;
+    --dur-base: 200ms;
+    --dur-soft: 200ms;
+    --press: 1;
+    --press-small: 1;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -93,7 +121,6 @@ button {
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
-  border-radius: 8px;
 }
 
 h1,
@@ -164,15 +191,19 @@ ul {
   height: 44px;
   border-radius: 50%;
   color: var(--ink);
-  transition: background-color 160ms, transform 120ms;
+  transition: background-color var(--dur-fast), transform var(--dur-quick) var(--spring);
 }
 
-.icon-btn:hover {
-  background: var(--track);
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: var(--track);
+  }
 }
 
 .icon-btn:active {
-  transform: scale(0.92);
+  transform: scale(var(--press-small));
+  background: var(--track);
+  transition-duration: var(--dur-press);
 }
 
 .month-label {
@@ -186,10 +217,16 @@ ul {
   white-space: nowrap;
   border-radius: 10px;
   view-transition-name: month;
+  transition: opacity var(--dur-fast);
 }
 
 .month-label:disabled {
   cursor: default;
+}
+
+.month-label:not(:disabled):active {
+  opacity: 0.6;
+  transition-duration: var(--dur-press);
 }
 
 .ml-name {
@@ -216,6 +253,13 @@ ul {
   padding: 4px var(--gutter) 0;
   outline: none;
   view-transition-name: view;
+}
+
+/* Ay ekranlarında yatay kaydırma uygulamaya ait (parmağı 1:1 izler), dikey kaydırma tarayıcıya */
+body[data-tab='ozet'] .view,
+body[data-tab='hareketler'] .view,
+body[data-tab='rapor'] .view {
+  touch-action: pan-y pinch-zoom;
 }
 
 /* ---------- Sekmeler ---------- */
@@ -245,7 +289,12 @@ ul {
   font-weight: 500;
   white-space: nowrap;
   color: var(--ink-2);
-  transition: color 200ms;
+  transition: color var(--dur-fast), transform var(--dur-quick) var(--spring);
+}
+
+.tab:active {
+  transform: scale(var(--press));
+  transition-duration: var(--dur-fast), var(--dur-press);
 }
 
 .tab.is-on {
@@ -263,7 +312,7 @@ ul {
   background: var(--raised);
   box-shadow: 0 1px 0 var(--line);
   transform: translateX(calc(var(--i, 0) * 100%));
-  transition: transform 420ms var(--spring), opacity 200ms;
+  transition: transform var(--dur-base) var(--spring), opacity var(--dur-fast);
 }
 
 .tabs-ink.is-hidden {
@@ -285,21 +334,25 @@ ul {
   background: var(--ink);
   color: var(--on-ink);
   box-shadow: 0 10px 24px -10px rgba(12, 16, 24, 0.55);
-  transition: transform 300ms var(--spring), opacity 200ms, border-radius 300ms var(--ease-out);
-}
-
-.fab:hover {
-  border-radius: 30px;
+  transition: transform var(--dur-base) var(--spring), opacity var(--dur-fast);
 }
 
 .fab:active {
-  transform: scale(0.9);
+  transform: scale(var(--press-small));
+  transition-duration: var(--dur-press);
 }
 
+/* Geldiği yere, sekme çubuğunun altına iner */
 .fab.is-away {
   transform: translateY(140%) scale(0.6);
   opacity: 0;
   pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab.is-away {
+    transform: none;
+  }
 }
 
 /* ---------- Başlıktaki tutar ---------- */
@@ -400,13 +453,12 @@ ul {
   gap: 2px;
   height: 100%;
   width: calc(var(--fill, 1) * 100%);
-  transition: width 600ms var(--ease-out);
+  transform-origin: left center;
 }
 
 .seg {
   min-width: 3px;
   background: var(--c);
-  transition: flex-grow 600ms var(--ease-out), background-color 300ms;
 }
 
 .band.is-over {
@@ -415,16 +467,7 @@ ul {
 }
 
 .reveal .band-fill {
-  animation: band-in 1000ms var(--ease-out) both 80ms;
-}
-
-@keyframes band-in {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
+  animation: grow-x var(--dur-soft) var(--spring) both 60ms;
 }
 
 .budget-line,
@@ -483,11 +526,12 @@ ul {
   background: var(--surface);
   font-size: 0.92rem;
   font-weight: 500;
-  transition: transform 140ms, background-color 180ms, border-color 180ms;
+  transition: transform var(--dur-quick) var(--spring), background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
 }
 
 .chip:active {
-  transform: scale(0.95);
+  transform: scale(var(--press-small));
+  transition-duration: var(--dur-press);
 }
 
 .chip:not(:has(.chip-dot)) {
@@ -546,11 +590,18 @@ ul {
   text-underline-offset: 5px;
   white-space: nowrap;
   flex: none;
-  transition: text-decoration-color 160ms;
+  transition: text-decoration-color var(--dur-fast), opacity var(--dur-fast);
 }
 
-.link:hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.link:active {
+  opacity: 0.55;
+  transition-duration: var(--dur-press);
 }
 
 .link-danger {
@@ -590,7 +641,7 @@ ul {
   width: 100%;
   padding: 13px 0 12px;
   border-bottom: 1px solid var(--line);
-  transition: background-color 160ms;
+  transition: background-color var(--dur-fast);
 }
 
 .cat-list li:last-child .cat-row {
@@ -649,12 +700,11 @@ ul {
   background: var(--c);
   transform: scaleX(var(--w, 0));
   transform-origin: left;
-  transition: transform 600ms var(--ease-out);
 }
 
 .reveal .cat-bar span {
-  animation: grow-x 800ms var(--ease-out) both;
-  animation-delay: calc(320ms + var(--i, 0) * 70ms);
+  animation: grow-x var(--dur-soft) var(--spring) both;
+  animation-delay: calc(160ms + min(var(--i, 0), 8) * 40ms);
 }
 
 @keyframes grow-x {
@@ -699,7 +749,7 @@ ul {
   text-align: left;
   overflow: hidden;
   cursor: pointer;
-  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+  transition: transform var(--dur-quick) var(--spring);
 }
 
 /* Günün harcaması hücreyi alttan doldurur; en çok harcanan gün tam dolu. */
@@ -711,7 +761,22 @@ ul {
   opacity: 0.16;
   transform: scaleY(var(--lv, 0));
   transform-origin: bottom;
-  transition: transform 500ms var(--ease-out);
+}
+
+/* Seçili gün halkası: gölge yerine opaklıkla gelir */
+.cal-day::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--ink);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+  pointer-events: none;
+}
+
+.cal-day.is-on::after {
+  opacity: 1;
 }
 
 .cal-day > span {
@@ -734,7 +799,6 @@ ul {
   font-size: 0.74rem;
   font-weight: 700;
   line-height: 1.1;
-  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 
@@ -756,17 +820,14 @@ ul {
   opacity: 0.6;
 }
 
-.cal-day.is-on {
-  box-shadow: inset 0 0 0 2px var(--ink);
-}
-
 .cal-day:not(:disabled):active {
-  transform: scale(0.94);
+  transform: scale(var(--press-small));
+  transition-duration: var(--dur-press);
 }
 
 .reveal .cal-day::before {
-  animation: grow-y 700ms var(--ease-out) both;
-  animation-delay: calc(240ms + var(--i, 0) * 14ms);
+  animation: grow-y var(--dur-soft) var(--spring) both;
+  animation-delay: calc(120ms + var(--i, 0) * 8ms);
 }
 
 @keyframes grow-y {
@@ -823,7 +884,7 @@ ul {
   min-height: 60px;
   padding: 10px 0;
   border-radius: 0;
-  transition: background-color 160ms;
+  transition: background-color var(--dur-fast);
 }
 
 .entry:active {
@@ -880,16 +941,17 @@ ul {
 }
 
 .entry.is-new {
-  animation: entry-new 1600ms var(--ease-out);
+  animation: entry-new 1100ms var(--ease-out);
 }
 
+/* Yeni satır yerine oturur, rengi yavaşça söner */
 @keyframes entry-new {
   0% {
+    opacity: 0;
     background: color-mix(in srgb, var(--c) 26%, transparent);
-    transform: translateX(-8px);
   }
-  25% {
-    transform: none;
+  20% {
+    opacity: 1;
   }
   100% {
     background: transparent;
@@ -955,6 +1017,13 @@ ul {
   gap: 6px;
   min-width: 0;
   border-radius: 8px;
+  cursor: pointer;
+  transition: transform var(--dur-quick) var(--spring);
+}
+
+.col:active {
+  transform: scale(var(--press));
+  transition-duration: var(--dur-press);
 }
 
 .col-val {
@@ -986,11 +1055,13 @@ ul {
   background: var(--track);
   transform: scaleY(max(var(--h), 0.015));
   transform-origin: bottom;
-  transition: background-color 200ms, transform 500ms var(--ease-out);
+  transition: background-color var(--dur-fast);
 }
 
-.col:hover .col-bar span {
-  background: color-mix(in srgb, var(--ink) 30%, var(--track));
+@media (hover: hover) {
+  .col:hover .col-bar span {
+    background: color-mix(in srgb, var(--ink) 30%, var(--track));
+  }
 }
 
 .col.is-sel .col-bar span {
@@ -998,14 +1069,8 @@ ul {
 }
 
 .reveal .col-bar span {
-  animation: grow-y 700ms var(--ease-out) both;
-  animation-delay: calc(var(--i) * 55ms);
-}
-
-@keyframes grow-y {
-  from {
-    transform: scaleY(0);
-  }
+  animation: grow-y var(--dur-soft) var(--spring) both;
+  animation-delay: calc(var(--i) * 35ms);
 }
 
 .col-label {
@@ -1110,7 +1175,7 @@ ul {
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--surface);
-  transition: border-color 160ms;
+  transition: border-color var(--dur-fast);
 }
 
 .field-inline:focus-within {
@@ -1147,6 +1212,12 @@ ul {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
+  transition: background-color var(--dur-fast);
+}
+
+button.set-row:active {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  transition-duration: var(--dur-press);
 }
 
 .set-row > svg {
@@ -1198,11 +1269,12 @@ ul {
   padding: 0 20px;
   border-radius: 14px;
   font-weight: 600;
-  transition: transform 120ms, background-color 160ms, opacity 160ms;
+  transition: transform var(--dur-quick) var(--spring), background-color var(--dur-fast), opacity var(--dur-fast);
 }
 
 .btn:active {
-  transform: scale(0.97);
+  transform: scale(var(--press));
+  transition-duration: var(--dur-press);
 }
 
 .btn-primary {
@@ -1215,7 +1287,13 @@ ul {
   color: var(--ink);
 }
 
-.btn-quiet:hover {
+@media (hover: hover) {
+  .btn-quiet:hover {
+    background: color-mix(in srgb, var(--ink) 12%, var(--track));
+  }
+}
+
+.btn-quiet:active {
   background: color-mix(in srgb, var(--ink) 12%, var(--track));
 }
 
@@ -1267,7 +1345,7 @@ ul {
   border: 1px solid var(--line);
   background: var(--raised);
   outline: none;
-  transition: border-color 160ms;
+  transition: border-color var(--dur-fast);
 }
 
 .input:focus {
@@ -1316,7 +1394,7 @@ select.input {
   height: 26px;
   border-radius: 999px;
   background: var(--line);
-  transition: background-color 200ms;
+  transition: background-color var(--dur-fast);
 }
 
 .toggle-ui::after {
@@ -1329,7 +1407,7 @@ select.input {
   border-radius: 50%;
   background: var(--raised);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: transform 260ms var(--spring);
+  transition: transform var(--dur-quick) var(--spring);
 }
 
 .toggle input:checked + .toggle-ui {
@@ -1356,12 +1434,21 @@ select.input {
   max-width: 100%;
   border-radius: 12px;
   background: var(--c);
-  transition: transform 200ms var(--spring), box-shadow 160ms;
+  transition: transform var(--dur-quick) var(--spring);
+}
+
+.swatch:active {
+  transform: scale(var(--press-small));
+  transition-duration: var(--dur-press);
 }
 
 .swatch.is-on {
   box-shadow: 0 0 0 3px var(--raised), 0 0 0 5px var(--c);
   transform: scale(0.88);
+}
+
+.swatch.is-on:active {
+  transform: scale(calc(0.88 * var(--press-small)));
 }
 
 /* ---------- Alt sayfa ---------- */
@@ -1373,15 +1460,18 @@ dialog {
   background: var(--surface);
 }
 
+/* Perde açılırken gelir; kapanırken o anki opaklığından geri döner (yarıda kesilebilir). */
 dialog::backdrop {
   background: var(--scrim);
-  animation: fade-in 280ms var(--ease-out);
+  animation: fade-in var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-exit) var(--ease-out);
 }
 
 dialog.is-closing::backdrop {
-  animation: fade-out 200ms var(--ease-in) forwards;
+  opacity: 0;
 }
 
+/* Alt sayfa ve modalın giriş/çıkışı js/ui.js'te spring ile sürülür (o anki konumdan başlar). */
 .sheet {
   width: 100%;
   max-width: 560px;
@@ -1389,31 +1479,6 @@ dialog.is-closing::backdrop {
   margin: auto auto 0;
   border-radius: 24px 24px 0 0;
   overscroll-behavior: contain;
-  translate: 0 var(--drag, 0px);
-}
-
-.sheet:not(.is-dragging) {
-  transition: translate 260ms var(--ease-out);
-}
-
-.sheet[open] {
-  animation: sheet-in 420ms var(--ease-out);
-}
-
-.sheet.is-closing {
-  animation: sheet-out 200ms var(--ease-in) forwards;
-}
-
-@keyframes sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes sheet-out {
-  to {
-    transform: translateY(100%);
-  }
 }
 
 .sheet-body {
@@ -1426,6 +1491,14 @@ dialog.is-closing::backdrop {
   height: 24px;
   margin: 0 calc(var(--gutter) * -1);
   cursor: grab;
+  touch-action: none;
+}
+
+.sheet.is-dragging .sheet-grab {
+  cursor: grabbing;
+}
+
+.sheet-head {
   touch-action: none;
 }
 
@@ -1456,7 +1529,7 @@ dialog.is-closing::backdrop {
   margin-top: 10px;
   padding-bottom: 6px;
   border-bottom: 2px solid var(--line);
-  transition: border-color 200ms;
+  transition: border-color var(--dur-fast);
 }
 
 .amount-field:focus-within {
@@ -1508,12 +1581,13 @@ dialog.is-closing::backdrop {
   background: var(--raised);
   font-size: 0.92rem;
   font-weight: 500;
-  transition: background-color 180ms, border-color 180ms, transform 140ms;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-quick) var(--spring);
   cursor: pointer;
 }
 
 .pick:active {
-  transform: scale(0.95);
+  transform: scale(var(--press-small));
+  transition-duration: var(--dur-press);
 }
 
 .pick.is-on {
@@ -1563,27 +1637,6 @@ dialog.is-closing::backdrop {
   border-radius: 20px;
 }
 
-.modal[open] {
-  animation: modal-in 320ms var(--ease-out);
-}
-
-.modal.is-closing {
-  animation: modal-out 180ms var(--ease-in) forwards;
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.97);
-  }
-}
-
-@keyframes modal-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
-}
 
 .modal-body {
   padding: 22px 20px 18px;
@@ -1628,12 +1681,7 @@ dialog.is-closing::backdrop {
   font-size: 0.92rem;
   font-weight: 500;
   box-shadow: 0 12px 28px -12px rgba(12, 16, 24, 0.5);
-  transform: translateX(-50%);
-  animation: toast-in 360ms var(--spring);
-}
-
-.toast.is-out {
-  animation: toast-out 180ms var(--ease-in) forwards;
+  translate: -50% 0;
 }
 
 .toast-action {
@@ -1646,68 +1694,63 @@ dialog.is-closing::backdrop {
   color: var(--on-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
+  transition: opacity var(--dur-fast);
 }
 
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 14px) scale(0.96);
-  }
-}
-
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    transform: translate(-50%, 8px);
-  }
+.toast-action:active {
+  opacity: 0.6;
+  transition-duration: var(--dur-press);
 }
 
 /* ---------- Görünüm geçişleri (View Transitions) ---------- */
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 220ms;
+  animation-duration: var(--dur-exit);
 }
 
-html[data-vt='next']::view-transition-old(view) {
-  animation: vt-out-left 220ms var(--ease-in) both;
+/* Ay ileri/geri ve Ayarlar'a giriş/çıkış: ileri sağdan gelir, geri soldan; çıkan aynı yoldan gider. */
+html[data-vt='next']::view-transition-old(view),
+html[data-vt='push']::view-transition-old(view) {
+  animation: vt-out-left var(--dur-exit) var(--ease-in) both;
 }
-html[data-vt='next']::view-transition-new(view) {
-  animation: vt-in-right 420ms var(--ease-out) both;
+html[data-vt='next']::view-transition-new(view),
+html[data-vt='push']::view-transition-new(view) {
+  animation: vt-in-right var(--dur-base) var(--spring) both;
 }
-html[data-vt='prev']::view-transition-old(view) {
-  animation: vt-out-right 220ms var(--ease-in) both;
+html[data-vt='prev']::view-transition-old(view),
+html[data-vt='pop']::view-transition-old(view) {
+  animation: vt-out-right var(--dur-exit) var(--ease-in) both;
 }
-html[data-vt='prev']::view-transition-new(view) {
-  animation: vt-in-left 420ms var(--ease-out) both;
+html[data-vt='prev']::view-transition-new(view),
+html[data-vt='pop']::view-transition-new(view) {
+  animation: vt-in-left var(--dur-base) var(--spring) both;
 }
 
 html[data-vt='next']::view-transition-old(month) {
-  animation: vt-up-out 200ms var(--ease-in) both;
+  animation: vt-up-out var(--dur-exit) var(--ease-in) both;
 }
 html[data-vt='next']::view-transition-new(month) {
-  animation: vt-up-in 380ms var(--ease-out) both;
+  animation: vt-up-in var(--dur-base) var(--spring) both;
 }
 html[data-vt='prev']::view-transition-old(month) {
-  animation: vt-down-out 200ms var(--ease-in) both;
+  animation: vt-down-out var(--dur-exit) var(--ease-in) both;
 }
 html[data-vt='prev']::view-transition-new(month) {
-  animation: vt-down-in 380ms var(--ease-out) both;
+  animation: vt-down-in var(--dur-base) var(--spring) both;
 }
 
-html[data-vt='tab-fwd']::view-transition-old(view),
-html[data-vt='tab-back']::view-transition-old(view) {
-  animation: fade-out 160ms linear both;
+/* Sekmeler kardeş ekranlar: yön yok, çapraz geçiş ve hafif yükselme */
+html[data-vt='tab']::view-transition-old(view) {
+  animation: fade-out var(--dur-fast) var(--ease-out) both;
 }
-html[data-vt='tab-fwd']::view-transition-new(view) {
-  animation: vt-rise 380ms var(--ease-out) both;
-}
-html[data-vt='tab-back']::view-transition-new(view) {
-  animation: vt-rise 380ms var(--ease-out) both;
+html[data-vt='tab']::view-transition-new(view) {
+  animation: vt-rise var(--dur-base) var(--spring) both;
 }
 
 ::view-transition-group(month) {
-  animation-duration: 380ms;
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--spring);
 }
 
 @keyframes vt-out-left {
@@ -1779,34 +1822,30 @@ html[data-vt='tab-back']::view-transition-new(view) {
     visibility: hidden;
     height: 14px;
   }
-  @keyframes sheet-in {
-    from {
-      opacity: 0;
-      transform: translateY(24px);
-    }
-  }
-  @keyframes sheet-out {
-    to {
-      opacity: 0;
-      transform: translateY(16px);
-    }
-  }
 }
 
+/* Azaltılmış hareket: kayma, büyüme ve kademe yok; görünüm değişimleri kısa bir çapraz geçiş. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after,
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation-duration: 1ms !important;
-    animation-delay: 0ms !important;
-    transition-duration: 1ms !important;
+  .reveal *,
+  .reveal *::before {
+    animation: none !important;
+  }
+  .entry.is-new {
+    animation-name: fade-in;
+    animation-duration: var(--dur-base);
+  }
+  html[data-vt]::view-transition-old(*) {
+    animation: fade-out var(--dur-fast) var(--ease-out) both !important;
+  }
+  html[data-vt]::view-transition-new(*) {
+    animation: fade-in var(--dur-fast) var(--ease-out) both !important;
+  }
+  ::view-transition-group(*) {
+    animation-duration: var(--dur-fast) !important;
   }
 }
 
-/* ---------- Hızlı ekle ---------- */
+/* ---------- Yardımcı ---------- */
 
 .sr-only {
   position: absolute;
@@ -1832,7 +1871,7 @@ html[data-vt='tab-back']::view-transition-new(view) {
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--surface);
-  transition: border-color 160ms;
+  transition: border-color var(--dur-fast);
 }
 
 .qa-text-field::before {
@@ -1904,7 +1943,7 @@ html[data-vt='tab-back']::view-transition-new(view) {
   font-weight: 600;
   font-size: 0.95rem;
   overflow: hidden;
-  transition: transform 160ms var(--ease-out), border-color 160ms, background-color 160ms;
+  transition: transform var(--dur-quick) var(--spring), border-color var(--dur-fast), background-color var(--dur-fast);
 }
 
 .qa-tile-mark {
@@ -1912,25 +1951,29 @@ html[data-vt='tab-back']::view-transition-new(view) {
   height: 6px;
   border-radius: 3px;
   background: var(--c);
-  transition: width 260ms var(--ease-out);
+  transform-origin: left center;
+  transition: transform var(--dur-quick) var(--spring);
 }
 
-.qa-tile:hover {
-  border-color: var(--c);
-}
+@media (hover: hover) {
+  .qa-tile:hover {
+    border-color: var(--c);
+  }
 
-.qa-tile:hover .qa-tile-mark {
-  width: 40px;
+  .qa-tile:hover .qa-tile-mark {
+    transform: scaleX(1.8);
+  }
 }
 
 .qa-tile:active {
-  transform: scale(0.95);
+  transform: scale(var(--press));
   background: color-mix(in srgb, var(--c) 16%, var(--surface));
+  transition-duration: var(--dur-press);
 }
 
 .reveal .qa-tile {
-  animation: vt-rise 420ms var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 25ms);
+  animation: vt-rise var(--dur-base) var(--spring) both;
+  animation-delay: calc(min(var(--i, 0), 12) * 18ms);
 }
 
 .qa-display {
@@ -1960,6 +2003,15 @@ html[data-vt='tab-back']::view-transition-new(view) {
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.qa-cat {
+  transition: transform var(--dur-quick) var(--spring);
+}
+
+button.qa-cat:active {
+  transform: scale(var(--press));
+  transition-duration: var(--dur-press);
 }
 
 .qa-amount {
@@ -2011,7 +2063,7 @@ html[data-vt='tab-back']::view-transition-new(view) {
   background: var(--surface);
   font: 600 1.55rem/1 var(--f-display);
   font-variant-numeric: tabular-nums;
-  transition: background-color 120ms, transform 90ms;
+  transition: background-color var(--dur-fast), transform var(--dur-quick) var(--spring);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -2022,8 +2074,9 @@ html[data-vt='tab-back']::view-transition-new(view) {
 }
 
 .key:active {
-  transform: scale(0.93);
+  transform: scale(var(--press-small));
   background: color-mix(in srgb, var(--c) 22%, var(--surface));
+  transition-duration: var(--dur-press);
 }
 
 .qa-foot {
@@ -2047,7 +2100,12 @@ html[data-vt='tab-back']::view-transition-new(view) {
   font-size: 0.9rem;
   font-weight: 500;
   color: var(--ink-2);
-  transition: background-color 180ms, color 180ms;
+  transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-quick) var(--spring);
+}
+
+.seg-toggle button:active {
+  transform: scale(var(--press));
+  transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-press);
 }
 
 .seg-toggle button.is-on {
@@ -2070,10 +2128,10 @@ html[data-vt='tab-back']::view-transition-new(view) {
 }
 
 html[data-vt='qa']::view-transition-old(view) {
-  animation: fade-out 140ms linear both;
+  animation: fade-out var(--dur-fast) var(--ease-out) both;
 }
 html[data-vt='qa']::view-transition-new(view) {
-  animation: vt-rise 320ms var(--ease-out) both;
+  animation: vt-rise var(--dur-quick) var(--spring) both;
 }
 
 body[data-tab='hizli'] .toast,

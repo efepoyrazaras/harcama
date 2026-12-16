@@ -1,3 +1,4 @@
+import { reducedMotion, spring, SPRING, EASE, springMs, project, rubberband, velocityTracker, animateFromCurrent, shake } from './motion.js';
 import {
   round2,
   todayLocalISO,
@@ -86,7 +87,6 @@ function needsInstallHint() {
   return ios && !standalone && !dismissed;
 }
 
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const ICON = {
   close: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -132,14 +132,24 @@ export function createUI(store) {
 
   /* ----- Geçişler ----- */
 
+  // Görünüm geçişi sırasında satır kaydırma (FLIP) çalışmasın: ekranı geçiş zaten taşıyor
+  let inViewTransition = false;
   function withTransition(kind, update) {
-    if (!document.startViewTransition || reducedMotion()) {
-      update();
+    const run = () => {
+      inViewTransition = true;
+      try {
+        update();
+      } finally {
+        inViewTransition = false;
+      }
+    };
+    if (!document.startViewTransition) {
+      run();
       return;
     }
     const root = document.documentElement;
     root.dataset.vt = kind;
-    const t = document.startViewTransition(update);
+    const t = document.startViewTransition(run);
     t.finished.finally(() => {
       if (root.dataset.vt === kind) delete root.dataset.vt;
     });
@@ -159,8 +169,44 @@ export function createUI(store) {
 
   /* ----- Ana çizim ----- */
 
+  /* Liste değişince satırlar yeni yerlerine sıçramadan kayar (FLIP: önce ölç, çiz, farkı geri sar). */
+  const FLIP_SEL = '.entry, .cat-row, .day-head, .block-title, .set-row, .delta, .empty';
+  let lastFlipKey = '';
+  const flipKeyOf = (el) => `${el.className.split(' ')[0]}:${el.dataset.entry || el.dataset.id || el.dataset.cat || el.textContent.trim().slice(0, 40)}`;
+
+  function measureFlip() {
+    const map = new Map();
+    const vh = window.innerHeight;
+    viewEl.querySelectorAll(FLIP_SEL).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < -vh || r.top > vh * 2) return;
+      // Kayan bir satır yeniden ölçülürse o anki (ekrandaki) konumu alınır: yarıda kesilen kayma devam eder
+      map.set(flipKeyOf(el), r.top);
+    });
+    return map;
+  }
+
+  function playFlip(before) {
+    const vh = window.innerHeight;
+    viewEl.querySelectorAll(FLIP_SEL).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < -vh || r.top > vh * 2) return;
+      const top = before.get(flipKeyOf(el));
+      if (top === undefined) {
+        if (!el.classList.contains('is-new')) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE.out, delay: 60, fill: 'backwards' });
+        return;
+      }
+      const dy = top - r.top;
+      if (Math.abs(dy) < 1) return;
+      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: springMs(SPRING.default.response), easing: EASE.spring });
+    });
+  }
+
   function render({ reveal = false } = {}) {
     const state = getState();
+    const flipKey = `${ui.tab}|${ui.month}`;
+    const flipBefore = !reveal && !inViewTransition && flipKey === lastFlipKey && !reducedMotion() ? measureFlip() : null;
+    lastFlipKey = flipKey;
     const isSettings = ui.tab === 'ayarlar';
     const isQuick = ui.tab === 'hizli';
 
@@ -198,14 +244,16 @@ export function createUI(store) {
     else viewEl.innerHTML = viewAyarlar(state);
 
     afterRender();
+    if (flipBefore) playFlip(flipBefore);
   }
 
   function afterRender() {
     const heroEl = viewEl.querySelector('[data-hero]');
     if (heroEl) {
       const target = Number(heroEl.dataset.hero);
-      const from = heroShown.month === ui.month ? heroShown.value : target;
-      heroShown = { month: ui.month, value: target };
+      // Sayaç yarıdaysa ekranda görünen değerden devam et
+      const from = heroShown.month === ui.month ? heroShown.display ?? heroShown.value : target;
+      heroShown = { month: ui.month, value: target, display: from };
       countUp(heroEl, from, target);
     }
     if (ui.flashId) {
@@ -213,11 +261,22 @@ export function createUI(store) {
       row?.classList.add('is-new');
       ui.flashId = null;
     }
-    clearTimeout(afterRender.t);
-    afterRender.t = setTimeout(() => viewEl.classList.remove('reveal'), 1200);
+    // Açılış animasyonları bitince (süre tahmini değil, gerçek bitiş) sınıfı kaldır: yarıda kesilmezler
+    if (viewEl.classList.contains('reveal')) {
+      const token = (afterRender.token = {});
+      const settle = () => {
+        if (afterRender.token !== token) return;
+        const running = (viewEl.getAnimations?.({ subtree: true }) || []).filter((a) => a.playState !== 'finished');
+        if (!running.length) viewEl.classList.remove('reveal');
+        else Promise.allSettled(running.map((a) => a.finished)).then(settle);
+      };
+      // Animasyonlar ancak ilk çizimden sonra oluşur (görünüm geçişi içinde de)
+      requestAnimationFrame(() => requestAnimationFrame(settle));
+    }
   }
 
   function setHero(el, v) {
+    heroShown.display = v;
     const { int, dec } = moneyParts(v);
     el.innerHTML = `<span class="cur">₺</span>${int}<span class="dec">,${dec}</span>`;
     el.setAttribute('aria-label', money(Number(el.dataset.hero)));
@@ -792,7 +851,7 @@ export function createUI(store) {
     qa.amount = a;
     qaRefreshAmount();
     const amt = viewEl.querySelector('.qa-amount');
-    amt?.animate?.([{ transform: 'scale(1.035)' }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+    if (!reducedMotion()) amt?.animate?.([{ transform: 'scale(1.035)' }, { transform: 'none' }], { duration: springMs(SPRING.quick.response), easing: EASE.spring });
   }
 
   function qaKey(key) {
@@ -927,7 +986,7 @@ export function createUI(store) {
     const hint = viewEl.querySelector('.qa-hint');
     hint.textContent = qa.hint;
     hint.classList.add('is-on');
-    form.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 240 });
+    shake(form);
   });
 
   function pickDay(date) {
@@ -942,7 +1001,7 @@ export function createUI(store) {
     if (!box) return;
     box.innerHTML = dayDetail(getState(), ui.day);
     if (!reducedMotion()) {
-      box.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      box.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: springMs(SPRING.default.response), easing: EASE.spring });
     }
   }
 
@@ -957,7 +1016,7 @@ export function createUI(store) {
         openEntrySheet({ categoryId: cat });
         break;
       case 'filter':
-        go({ tab: 'hareketler', filter: cat }, 'tab-fwd');
+        go({ tab: 'hareketler', filter: cat }, 'tab');
         break;
       case 'filter-set':
         ui.filter = cat;
@@ -967,7 +1026,7 @@ export function createUI(store) {
         pickDay(el.dataset.date);
         break;
       case 'tab':
-        go({ tab: el.dataset.tab, filter: '' }, 'tab-fwd');
+        go({ tab: el.dataset.tab, filter: '' }, 'tab');
         break;
       case 'edit-entry': {
         const tx = getState().transactions.find((t) => t.id === id);
@@ -1026,54 +1085,189 @@ export function createUI(store) {
     render();
   });
 
-  /* Yatay kaydırarak ay değiştir */
+  /* Yatay kaydırarak ay değiştir: içerik parmağı 1:1 izler, bırakınca hızını koruyarak oturur */
   (() => {
+    const vt = velocityTracker();
     let sx = 0;
     let sy = 0;
+    let lockDx = 0;
+    let base = 0;
+    let x = 0;
     let active = false;
+    let axis = null;
+    let committing = false;
+    let anim = null;
+    const width = () => viewEl.clientWidth || window.innerWidth;
+    const setX = (v) => {
+      x = v;
+      if (Math.abs(v) < 0.5) {
+        viewEl.style.transform = '';
+        viewEl.style.opacity = '';
+        return;
+      }
+      viewEl.style.transform = `translate3d(${v}px, 0, 0)`;
+      // Büyük yüzey kayarken yarı saydamlaşır
+      viewEl.style.opacity = String(Math.max(0, 1 - Math.abs(v) / (width() * 0.9)));
+    };
+    const settle = (velocity = 0) => {
+      anim?.stop();
+      anim = spring({ from: x, to: 0, velocity, ...SPRING.default, onUpdate: setX });
+    };
+    const blocked = (e) => ui.tab === 'ayarlar' || ui.tab === 'hizli' || e.touches.length !== 1 || e.target.closest('.scroll, .chip-row');
+
+    function commit(delta, velocity) {
+      committing = true;
+      const w = width();
+      anim?.stop();
+      // Giden ekran parmağın hızıyla devam eder; yeni ay karşı kenardan aynı yönde gelir
+      anim = spring({
+        from: x,
+        to: -delta * w,
+        velocity,
+        ...SPRING.quick,
+        precision: w * 0.25,
+        onUpdate: setX,
+        onComplete: () => {
+          const v = velocity * 0.5; // gelen ekran, giden ekranın yönünde ve yavaşlamış olarak devralır
+          Object.assign(ui, { month: addMonths(ui.month, delta), filter: ui.tab === 'hareketler' ? ui.filter : '' });
+          render();
+          monthLabelEl.animate([{ opacity: 0, transform: `translateY(${delta > 0 ? 14 : -14}px)` }, { opacity: 1, transform: 'none' }], {
+            duration: springMs(SPRING.default.response),
+            easing: EASE.spring
+          });
+          setX(delta * w * 0.4);
+          committing = false;
+          anim = spring({ from: x, to: 0, velocity: Math.max(-2000, Math.min(2000, v)), ...SPRING.default, onUpdate: setX });
+        }
+      });
+    }
+
     viewEl.addEventListener(
       'touchstart',
       (e) => {
-        if (ui.tab === 'ayarlar' || ui.tab === 'hizli' || e.touches.length !== 1 || e.target.closest('.scroll')) return;
+        if (committing || blocked(e)) return;
+        anim?.stop(); // gelen ekranı yarıda yakala, o anki konumundan sürmeye devam et
         sx = e.touches[0].clientX;
         sy = e.touches[0].clientY;
+        base = x;
+        axis = null;
         active = true;
+        vt.reset();
       },
       { passive: true }
     );
     viewEl.addEventListener(
-      'touchend',
+      'touchmove',
       (e) => {
         if (!active) return;
-        active = false;
-        const dx = e.changedTouches[0].clientX - sx;
-        const dy = e.changedTouches[0].clientY - sy;
-        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) shiftMonth(dx < 0 ? 1 : -1);
+        const dx = e.touches[0].clientX - sx;
+        const dy = e.touches[0].clientY - sy;
+        if (!axis) {
+          if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+          axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+          lockDx = dx;
+          if (axis === 'y') {
+            active = false;
+            if (x) settle();
+            return;
+          }
+        }
+        if (reducedMotion()) return;
+        setX(base + dx - lockDx);
+        vt.add(x);
       },
       { passive: true }
     );
+    const end = (e) => {
+      if (!active) return;
+      active = false;
+      if (axis !== 'x') {
+        if (x) settle();
+        return;
+      }
+      if (reducedMotion()) {
+        const dx = e.changedTouches[0].clientX - sx;
+        if (e.type === 'touchend' && Math.abs(dx) > 70) shiftMonth(dx < 0 ? 1 : -1);
+        return;
+      }
+      const v = vt.get();
+      const projected = x + project(v);
+      if (e.type === 'touchend' && Math.abs(projected) > width() * 0.35) commit(projected < 0 ? 1 : -1, v);
+      else settle(v);
+    };
+    viewEl.addEventListener('touchend', end, { passive: true });
+    viewEl.addEventListener('touchcancel', end, { passive: true });
   })();
 
   /* ---------- Dialog yardımcıları ---------- */
 
-  function openDialog(dlg) {
-    clearTimeout(dlg._closeT);
-    dlg.classList.remove('is-closing');
-    if (!dlg.open) dlg.showModal();
+  const isWide = () => window.matchMedia('(min-width: 600px)').matches;
+  // iOS Safari :active stilini ancak bir touchstart dinleyicisi varsa uygular (sekmeler, FAB, üst bar)
+  document.addEventListener('touchstart', () => {}, { passive: true });
+
+  // Modal, ona dokunulan noktadan büyür ve oraya küçülerek kapanır
+  let lastPress = { x: 0, y: 0, t: 0 };
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!e.target.closest('dialog')) lastPress = { x: e.clientX, y: e.clientY, t: performance.now() };
+    },
+    { capture: true, passive: true }
+  );
+
+  // Alt sayfanın dikey konumu (px). Spring her zaman bu değerden başlar.
+  let sheetPos = 0;
+  let sheetSpring = null;
+  const setSheetPos = (y) => {
+    sheetPos = y;
+    sheetEl.style.transform = Math.abs(y) < 0.5 ? '' : `translate3d(0, ${y}px, 0)`;
+  };
+  function sheetTo(to, { velocity = 0, cfg = SPRING.default, onComplete } = {}) {
+    sheetSpring?.stop();
+    sheetSpring = spring({ from: sheetPos, to, velocity, ...cfg, onUpdate: setSheetPos, onComplete });
+  }
+  // Telefonda alt sayfa fiziksel bir yüzey: spring ile sürülür. Geniş ekranda ve azaltılmış harekette solar.
+  const sheetIsPhysical = (dlg) => dlg === sheetEl && !isWide() && !reducedMotion();
+
+  function restingFrom(dlg) {
+    if (reducedMotion()) return { opacity: 0, transform: 'none' };
+    return dlg === modalEl ? { opacity: 0, transform: 'scale(0.96)' } : { opacity: 0, transform: 'translateY(24px)' };
   }
 
-  function closeDialog(dlg) {
-    if (!dlg.open || dlg.classList.contains('is-closing')) return;
-    if (reducedMotion()) {
-      dlg.close();
+  function openDialog(dlg) {
+    const reopening = dlg.classList.contains('is-closing');
+    dlg.classList.remove('is-closing');
+    if (!dlg.open) dlg.showModal();
+    if (sheetIsPhysical(dlg)) {
+      if (!reopening) setSheetPos(sheetEl.offsetHeight);
+      sheetTo(0);
       return;
     }
+    if (!reopening) {
+      // Dokunulan nokta yakın zamandaysa büyüme oradan başlar
+      const r = dlg.getBoundingClientRect();
+      const fresh = performance.now() - lastPress.t < 800;
+      dlg.style.transformOrigin = fresh && dlg === modalEl ? `${lastPress.x - r.left}px ${lastPress.y - r.top}px` : '';
+    }
+    animateFromCurrent(dlg, { opacity: 1, transform: 'none' }, { from: reopening ? undefined : restingFrom(dlg) });
+  }
+
+  function closeDialog(dlg, { velocity = 0 } = {}) {
+    if (!dlg.open || dlg.classList.contains('is-closing')) return;
     dlg.classList.add('is-closing');
-    dlg._closeT = setTimeout(() => {
+    const done = () => {
+      if (!dlg.classList.contains('is-closing')) return; // kapanırken yeniden açıldı
       dlg.classList.remove('is-closing');
-      dlg.style.removeProperty('--drag');
       dlg.close();
-    }, 200);
+      dlg.getAnimations().forEach((a) => a.cancel());
+      if (dlg === sheetEl) setSheetPos(0);
+    };
+    if (sheetIsPhysical(dlg)) {
+      sheetTo(sheetEl.offsetHeight + 24, { velocity, cfg: SPRING.quick, onComplete: done });
+      return;
+    }
+    const anim = animateFromCurrent(dlg, restingFrom(dlg), { duration: 200, easing: EASE.out });
+    anim.finished.then(done, () => {});
   }
 
   for (const dlg of [sheetEl, modalEl]) {
@@ -1087,30 +1281,41 @@ export function createUI(store) {
     });
   }
 
-  // Alt sayfayı tutamaçtan aşağı çekerek kapat
+  // Alt sayfayı tutamaçtan ya da başlığından aşağı çekerek kapat. Parmağı 1:1 izler, fiske de kapatır.
   (() => {
+    const vt = velocityTracker();
     let startY = 0;
-    let dy = 0;
+    let base = 0;
     let dragging = false;
     sheetEl.addEventListener('pointerdown', (e) => {
-      if (!e.target.closest('.sheet-grab')) return;
+      if (isWide() || e.button > 0) return;
+      if (!e.target.closest('.sheet-grab, .sheet-head') || e.target.closest('button, input, a, select')) return;
+      // Kapanmakta olan sayfayı yakala: o anki konumundan parmağa geçer
+      if (sheetEl.classList.contains('is-closing')) sheetEl.classList.remove('is-closing');
+      sheetSpring?.stop();
       dragging = true;
       startY = e.clientY;
-      dy = 0;
+      base = sheetPos;
+      vt.reset();
+      vt.add(sheetPos);
       sheetEl.classList.add('is-dragging');
-      e.target.setPointerCapture?.(e.pointerId);
+      sheetEl.setPointerCapture?.(e.pointerId);
     });
     sheetEl.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      dy = Math.max(0, e.clientY - startY);
-      sheetEl.style.setProperty('--drag', `${dy}px`);
+      const raw = base + e.clientY - startY;
+      // Yukarı doğru gidecek yer yok: esneyerek direnir
+      setSheetPos(raw >= 0 ? raw : rubberband(raw, sheetEl.offsetHeight));
+      vt.add(sheetPos);
     });
-    const end = () => {
+    const end = (e) => {
       if (!dragging) return;
       dragging = false;
       sheetEl.classList.remove('is-dragging');
-      if (dy > 110) closeDialog(sheetEl);
-      else sheetEl.style.removeProperty('--drag');
+      const v = vt.get();
+      const h = sheetEl.offsetHeight;
+      if (e.type === 'pointerup' && sheetPos + project(v) > h * 0.5) closeDialog(sheetEl, { velocity: v });
+      else sheetTo(0, { velocity: v });
     };
     sheetEl.addEventListener('pointerup', end);
     sheetEl.addEventListener('pointercancel', end);
@@ -1122,8 +1327,12 @@ export function createUI(store) {
   function toast(msg, action) {
     clearTimeout(toastT);
     toastEl.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-action">${esc(action.label)}</button>` : ''}`;
+    const wasHidden = toastEl.hidden;
     toastEl.hidden = false;
-    toastEl.classList.remove('is-out');
+    // Kaybolurken yeni bildirim gelirse o anki halinden geri gelir; titremez
+    animateFromCurrent(toastEl, { opacity: 1, transform: 'none' }, {
+      from: wasHidden ? { opacity: 0, transform: reducedMotion() ? 'none' : 'translateY(14px) scale(0.96)' } : undefined
+    });
     if (action) {
       toastEl.querySelector('.toast-action').addEventListener('click', () => {
         hide();
@@ -1131,10 +1340,12 @@ export function createUI(store) {
       }, { once: true });
     }
     function hide() {
-      toastEl.classList.add('is-out');
-      toastT = setTimeout(() => {
+      clearTimeout(toastT);
+      const anim = animateFromCurrent(toastEl, { opacity: 0, transform: reducedMotion() ? 'none' : 'translateY(8px)' }, { duration: 200, easing: EASE.out });
+      anim.finished.then(() => {
         toastEl.hidden = true;
-      }, 180);
+        anim.cancel();
+      }, () => {});
     }
     toastT = setTimeout(hide, action ? 5000 : 2600);
   }
@@ -1250,10 +1461,7 @@ export function createUI(store) {
         amountInput.setAttribute('aria-invalid', 'true');
         amountInput.setAttribute('aria-describedby', 'amount-error');
         amountInput.focus();
-        form.querySelector('.amount-field').animate(
-          [{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }],
-          { duration: 280, easing: 'ease-out' }
-        );
+        shake(form.querySelector('.amount-field'));
         return;
       }
       const note = form.note.value.trim();
@@ -1276,7 +1484,7 @@ export function createUI(store) {
       if (entryMonth !== ui.month) {
         // Alt sayfa kapanmadan geçiş başlarsa ekran görüntüsüne yarım sayfa girer
         const dir = entryMonth > ui.month ? 'next' : 'prev';
-        setTimeout(() => go({ month: entryMonth }, dir), reducedMotion() ? 0 : 220);
+        setTimeout(() => go({ month: entryMonth }, dir), reducedMotion() ? 0 : 240);
       } else {
         render();
       }
@@ -1549,11 +1757,10 @@ export function createUI(store) {
     const now = currentLocalMonth();
     if (ui.month !== now) go({ month: now }, now > ui.month ? 'next' : 'prev');
   });
-  settingsBtn.addEventListener('click', () => go({ prevTab: ui.tab, tab: 'ayarlar' }, 'tab-fwd'));
-  document.getElementById('btn-back').addEventListener('click', () => go({ tab: ui.prevTab || 'ozet' }, 'tab-back'));
+  settingsBtn.addEventListener('click', () => go({ prevTab: ui.tab, tab: 'ayarlar' }, 'push'));
+  document.getElementById('btn-back').addEventListener('click', () => go({ tab: ui.prevTab || 'ozet' }, 'pop'));
   fabEl.addEventListener('click', () => openEntrySheet());
 
-  const TAB_ORDER = ['hizli', 'ozet', 'hareketler', 'rapor'];
   document.querySelectorAll('.tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.dataset.tab;
@@ -1561,8 +1768,8 @@ export function createUI(store) {
         window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
         return;
       }
-      const dir = TAB_ORDER.indexOf(next) >= TAB_ORDER.indexOf(ui.tab) ? 'tab-fwd' : 'tab-back';
-      go({ tab: next, filter: next === 'hareketler' ? ui.filter : '' }, dir);
+      // Ayarlar'dan bir sekmeye dönmek, Ayarlar'a girdiği yolun tersidir
+      go({ tab: next, filter: next === 'hareketler' ? ui.filter : '' }, ui.tab === 'ayarlar' ? 'pop' : 'tab');
     });
   });
 
