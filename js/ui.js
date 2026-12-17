@@ -156,11 +156,45 @@ export function createUI(store) {
   }
 
   function go(patch, kind = 'swap') {
-    withTransition(kind, () => {
+    const update = () => {
       Object.assign(ui, patch);
       render({ reveal: kind !== 'swap' || patch.tab !== undefined });
       if (patch.tab !== undefined) window.scrollTo(0, 0);
-    });
+    };
+    // Sekmeler ve aylar ekran görüntüsüyle (View Transition) geçmez: görüntü geçişi sürerken tarayıcı
+    // dokunuşları yutar, art arda basışlar kaybolur. İçerik anında değişir, yenisi yönüyle birlikte belirir;
+    // araya giren her dokunuş girişi baştan başlatır.
+    if (kind === 'tab' || kind === 'next' || kind === 'prev') {
+      update();
+      const dir = kind === 'next' ? 1 : kind === 'prev' ? -1 : 0;
+      enterView(dir);
+      if (dir) enterMonthLabel(dir);
+      return;
+    }
+    withTransition(kind, update);
+  }
+
+  let viewEnter = null;
+  function enterView(dir = 0) {
+    viewEnter?.cancel();
+    const rm = reducedMotion();
+    // translate (transform değil) kaydırma jestinin satır içi transform'uyla çakışmaz
+    const from = dir ? `${dir * 48}px 0` : '0 8px';
+    viewEnter = viewEl.animate(
+      rm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, translate: from }, { opacity: 1, translate: '0 0' }],
+      rm ? { duration: 160, easing: EASE.out } : { duration: springMs(SPRING.default.response), easing: EASE.spring }
+    );
+    viewEnter.finished.then(() => (viewEnter = null), () => {});
+  }
+
+  // Ay adı, ayın geldiği yönden (ileri: aşağıdan, geri: yukarıdan) belirir
+  function enterMonthLabel(dir) {
+    monthLabelEl.getAnimations().forEach((a) => a.cancel());
+    const rm = reducedMotion();
+    monthLabelEl.animate(
+      rm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: `translateY(${dir > 0 ? 14 : -14}px)` }, { opacity: 1, transform: 'none' }],
+      rm ? { duration: 160, easing: EASE.out } : { duration: springMs(SPRING.default.response), easing: EASE.spring }
+    );
   }
 
   function shiftMonth(delta) {
@@ -1131,10 +1165,7 @@ export function createUI(store) {
           const v = velocity * 0.5; // gelen ekran, giden ekranın yönünde ve yavaşlamış olarak devralır
           Object.assign(ui, { month: addMonths(ui.month, delta), filter: ui.tab === 'hareketler' ? ui.filter : '' });
           render();
-          monthLabelEl.animate([{ opacity: 0, transform: `translateY(${delta > 0 ? 14 : -14}px)` }, { opacity: 1, transform: 'none' }], {
-            duration: springMs(SPRING.default.response),
-            easing: EASE.spring
-          });
+          enterMonthLabel(delta);
           setX(delta * w * 0.4);
           committing = false;
           anim = spring({ from: x, to: 0, velocity: Math.max(-2000, Math.min(2000, v)), ...SPRING.default, onUpdate: setX });
@@ -1171,6 +1202,7 @@ export function createUI(store) {
             if (x) settle();
             return;
           }
+          viewEnter?.finish(); // sekme girişi sürüyorsa saydamlığı parmağa bırak
         }
         if (reducedMotion()) return;
         setX(base + dx - lockDx);

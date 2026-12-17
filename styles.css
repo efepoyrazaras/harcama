@@ -216,7 +216,6 @@ ul {
   line-height: 1.1;
   white-space: nowrap;
   border-radius: 10px;
-  view-transition-name: month;
   transition: opacity var(--dur-fast);
 }
 
@@ -252,7 +251,6 @@ ul {
 .view {
   padding: 4px var(--gutter) 0;
   outline: none;
-  view-transition-name: view;
 }
 
 /* Ay ekranlarında yatay kaydırma uygulamaya ait (parmağı 1:1 izler), dikey kaydırma tarayıcıya */
@@ -1704,53 +1702,59 @@ dialog.is-closing::backdrop {
 
 /* ---------- Görünüm geçişleri (View Transitions) ---------- */
 
+/* İçerik, görünen ekranın görüntüsü (root) olarak geçer: sayfa kaydırılmış olsa da
+   yalnızca ekrandaki kısım hareket eder, uzun bir sayfa dikeyde savrulmaz.
+   Üst çubuk, alt menü ve ekle düğmesi kendi katmanlarında kalır. Sekme ve ay geçişleri görüntüyle değil,
+   JS ile canlandırılır (ui.js go): görüntü geçişi sürerken tarayıcı dokunuşları yutar. */
+.topbar {
+  view-transition-name: top;
+}
+.tabs {
+  view-transition-name: tabs;
+}
+.fab {
+  view-transition-name: fab;
+}
+/* Bildirim iki ekranda farklı yükseklikte durur: ikilenmek yerine yeni yerine kayar */
+.toast {
+  view-transition-name: toast;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--dur-exit);
 }
 
-/* Ay ileri/geri ve Ayarlar'a giriş/çıkış: ileri sağdan gelir, geri soldan; çıkan aynı yoldan gider. */
-html[data-vt='next']::view-transition-old(view),
-html[data-vt='push']::view-transition-old(view) {
+/* Alt menü ve ekle düğmesi canlı kalır (eski görüntüyle çapraz geçip ikilenmez) */
+::view-transition-group(tabs),
+::view-transition-group(fab),
+::view-transition-new(tabs),
+::view-transition-new(fab) {
+  animation: none;
+}
+::view-transition-old(tabs),
+::view-transition-old(fab) {
+  display: none;
+}
+
+/* Kayan katmanlar üst üste toplanarak parlamasın */
+html[data-vt]::view-transition-old(root),
+html[data-vt]::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+/* Ayarlar'a giriş/çıkış: giriş sağdan gelir, dönüş soldan; çıkan aynı yoldan gider. */
+html[data-vt='push']::view-transition-old(root) {
   animation: vt-out-left var(--dur-exit) var(--ease-in) both;
 }
-html[data-vt='next']::view-transition-new(view),
-html[data-vt='push']::view-transition-new(view) {
+html[data-vt='push']::view-transition-new(root) {
   animation: vt-in-right var(--dur-base) var(--spring) both;
 }
-html[data-vt='prev']::view-transition-old(view),
-html[data-vt='pop']::view-transition-old(view) {
+html[data-vt='pop']::view-transition-old(root) {
   animation: vt-out-right var(--dur-exit) var(--ease-in) both;
 }
-html[data-vt='prev']::view-transition-new(view),
-html[data-vt='pop']::view-transition-new(view) {
+html[data-vt='pop']::view-transition-new(root) {
   animation: vt-in-left var(--dur-base) var(--spring) both;
-}
-
-html[data-vt='next']::view-transition-old(month) {
-  animation: vt-up-out var(--dur-exit) var(--ease-in) both;
-}
-html[data-vt='next']::view-transition-new(month) {
-  animation: vt-up-in var(--dur-base) var(--spring) both;
-}
-html[data-vt='prev']::view-transition-old(month) {
-  animation: vt-down-out var(--dur-exit) var(--ease-in) both;
-}
-html[data-vt='prev']::view-transition-new(month) {
-  animation: vt-down-in var(--dur-base) var(--spring) both;
-}
-
-/* Sekmeler kardeş ekranlar: yön yok, çapraz geçiş ve hafif yükselme */
-html[data-vt='tab']::view-transition-old(view) {
-  animation: fade-out var(--dur-fast) var(--ease-out) both;
-}
-html[data-vt='tab']::view-transition-new(view) {
-  animation: vt-rise var(--dur-base) var(--spring) both;
-}
-
-::view-transition-group(month) {
-  animation-duration: var(--dur-base);
-  animation-timing-function: var(--spring);
 }
 
 @keyframes vt-out-left {
@@ -1775,30 +1779,6 @@ html[data-vt='tab']::view-transition-new(view) {
   from {
     opacity: 0;
     transform: translateX(-48px);
-  }
-}
-@keyframes vt-up-out {
-  to {
-    opacity: 0;
-    transform: translateY(-12px);
-  }
-}
-@keyframes vt-up-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-@keyframes vt-down-out {
-  to {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}
-@keyframes vt-down-in {
-  from {
-    opacity: 0;
-    transform: translateY(-14px);
   }
 }
 @keyframes vt-rise {
@@ -1834,13 +1814,16 @@ html[data-vt='tab']::view-transition-new(view) {
     animation-name: fade-in;
     animation-duration: var(--dur-base);
   }
-  html[data-vt]::view-transition-old(*) {
+  html[data-vt]::view-transition-old(root),
+  html[data-vt]::view-transition-old(top) {
     animation: fade-out var(--dur-fast) var(--ease-out) both !important;
   }
-  html[data-vt]::view-transition-new(*) {
+  html[data-vt]::view-transition-new(root),
+  html[data-vt]::view-transition-new(top) {
     animation: fade-in var(--dur-fast) var(--ease-out) both !important;
   }
-  ::view-transition-group(*) {
+  ::view-transition-group(root),
+  ::view-transition-group(top) {
     animation-duration: var(--dur-fast) !important;
   }
 }
@@ -2127,10 +2110,10 @@ button.qa-cat:active {
   transform: none;
 }
 
-html[data-vt='qa']::view-transition-old(view) {
+html[data-vt='qa']::view-transition-old(root) {
   animation: fade-out var(--dur-fast) var(--ease-out) both;
 }
-html[data-vt='qa']::view-transition-new(view) {
+html[data-vt='qa']::view-transition-new(root) {
   animation: vt-rise var(--dur-quick) var(--spring) both;
 }
 
